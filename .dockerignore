@@ -1,0 +1,13 @@
+.git
+.gitignore
+.venv
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+data/raw
+data/processed
+outputs
+deploy/huggingface-space/model/best.pt
+deploy/huggingface-space/__pycache__
+*.ipynb_checkpoints

@@ -1,0 +1,14 @@
+--extra-index-url https://download.pytorch.org/whl/cu128
+albumentations==2.0.8
+gradio==6.6.0
+kaggle==2.0.0
+matplotlib==3.9.2
+numpy==1.26.4
+opencv-python==4.11.0.86
+pandas==2.2.2
+Pillow==12.1.1
+scikit-learn==1.5.1
+segmentation-models-pytorch==0.5.0
+torch==2.10.0
+torchvision==0.25.0
+tqdm==4.67.3

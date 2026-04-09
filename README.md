@@ -1,0 +1,294 @@
+# skinCancer
+
+End-to-end skin lesion segmentation project built on HAM10000 lesion masks, with training, evaluation, reproducible fine-tuning, and Gradio deployment for Hugging Face Spaces.
+
+## What is in this repo
+
+- Binary lesion segmentation with `UNet++` and `ResNet50`
+- Group-safe train or val or test split using `lesion_id`
+- Diagnosis balancing with `WeightedRandomSampler`
+- Paper-oriented fine-tuning recipe using `BCE + Dice`
+- Evaluation with `mIoU`, lesion IoU, Dice, precision, recall, pixel accuracy
+- Gradio app with benchmark gallery before release
+
+## Current best result
+
+Paper-ready fine-tune run:
+
+- Validation raw lesion IoU: `0.8907`
+- Test raw lesion IoU: `0.9021`
+- Test raw Dice: `0.9485`
+- Report: `outputs/unetpp_ham10000_paper_v2/evaluation/evaluation_report.md`
+
+## Repository layout
+
+```text
+src/
+  train_segmentation.py
+  evaluate.py
+  predict.py
+  export_inference_checkpoint.py
+scripts/
+  train_and_evaluate.ps1
+deploy/
+  huggingface-space/
+docs/
+  kaggle_notebook_comparison.md
+requirements.txt
+Dockerfile
+README.md
+```
+
+## 1. Dataset
+
+This repository expects:
+
+1. HAM10000 images and metadata
+2. lesion masks for segmentation
+
+Download commands:
+
+```powershell
+kaggle datasets download -d kmader/skin-cancer-mnist-ham10000 -p data\raw\ham10000 --unzip
+kaggle datasets download -d tschandl/ham10000-lesion-segmentations -p data\raw\ham10000_masks --unzip
+```
+
+Expected structure:
+
+```text
+data/
+  raw/
+    ham10000/
+      HAM10000_metadata.csv
+      HAM10000_images_part_1/
+      HAM10000_images_part_2/
+    ham10000_masks/
+      HAM10000_segmentations_lesion_tschandl/
+```
+
+## 2. Local install
+
+Create a virtual environment:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+Notes:
+
+- `requirements.txt` is pinned for reproducibility.
+- It uses the CUDA 12.8 PyTorch wheel index.
+- If you want CPU-only install, remove the first line in `requirements.txt` and install CPU wheels instead.
+
+## 3. Docker install
+
+Build training container:
+
+```powershell
+docker build -t skin-cancer-train .
+```
+
+Run with GPU:
+
+```powershell
+docker run --gpus all --rm -it `
+  -v ${PWD}:/workspace `
+  skin-cancer-train
+```
+
+Run training inside container:
+
+```powershell
+docker run --gpus all --rm -it `
+  -v ${PWD}:/workspace `
+  skin-cancer-train `
+  python src/train_segmentation.py `
+    --images data/raw/ham10000 `
+    --masks data/raw/ham10000_masks/HAM10000_segmentations_lesion_tschandl `
+    --metadata-csv data/raw/ham10000/HAM10000_metadata.csv `
+    --output-dir outputs/unetpp_ham10000 `
+    --epochs 50 `
+    --batch-size 4 `
+    --device cuda `
+    --amp
+```
+
+## 4. Train from scratch
+
+Baseline training:
+
+```powershell
+python src\train_segmentation.py `
+  --images data\raw\ham10000 `
+  --masks data\raw\ham10000_masks\HAM10000_segmentations_lesion_tschandl `
+  --metadata-csv data\raw\ham10000\HAM10000_metadata.csv `
+  --output-dir outputs\unetpp_ham10000 `
+  --epochs 50 `
+  --batch-size 4 `
+  --num-workers 2 `
+  --device cuda `
+  --amp
+```
+
+Important defaults:
+
+- encoder: `resnet50`
+- image size: `384`
+- balancing: enabled
+- split: lesion-group split
+- optimizer: `AdamW`
+
+## 5. Paper-oriented fine-tune
+
+This is the recipe used for the improved run:
+
+```powershell
+python src\train_segmentation.py `
+  --images data\raw\ham10000 `
+  --masks data\raw\ham10000_masks\HAM10000_segmentations_lesion_tschandl `
+  --metadata-csv data\raw\ham10000\HAM10000_metadata.csv `
+  --output-dir outputs\unetpp_ham10000_paper_v2 `
+  --epochs 6 `
+  --batch-size 4 `
+  --num-workers 2 `
+  --device cuda `
+  --amp `
+  --init-checkpoint outputs\unetpp_ham10000_gpu_full\best.pt `
+  --loss-name bce_dice `
+  --bce-weight 0.4 `
+  --dice-weight 0.6 `
+  --learning-rate 5e-5 `
+  --scheduler-patience 2 `
+  --early-stop-patience 4
+```
+
+Why this run matters:
+
+- it starts from the earlier best checkpoint
+- it resets optimizer and scheduler
+- it uses a more segmentation-friendly loss
+- it improves test lesion IoU from `0.8815` to `0.9021`
+
+## 6. Training shortcut
+
+PowerShell shortcut for train plus evaluate plus deploy export:
+
+```powershell
+.\scripts\train_and_evaluate.ps1 `
+  -BatchSize 4 `
+  -Epochs 50 `
+  -NumWorkers 2 `
+  -OutputDir outputs\unetpp_ham10000_gpu_full
+```
+
+Fine-tune with custom loss:
+
+```powershell
+.\scripts\train_and_evaluate.ps1 `
+  -BatchSize 4 `
+  -Epochs 6 `
+  -NumWorkers 2 `
+  -OutputDir outputs\unetpp_ham10000_paper_v2 `
+  -InitCheckpoint outputs\unetpp_ham10000_gpu_full\best.pt `
+  -LossName bce_dice `
+  -BceWeight 0.4 `
+  -DiceWeight 0.6
+```
+
+## 7. Evaluation
+
+Evaluate with automatic threshold search on validation:
+
+```powershell
+python src\evaluate.py `
+  --checkpoint outputs\unetpp_ham10000_paper_v2\best.pt `
+  --split-dir outputs\unetpp_ham10000_paper_v2 `
+  --output-dir outputs\unetpp_ham10000_paper_v2\evaluation `
+  --splits val test `
+  --batch-size 4 `
+  --num-workers 2 `
+  --auto-threshold-split val `
+  --threshold-metric lesion_iou `
+  --device cuda
+```
+
+Key outputs:
+
+```text
+evaluation_report.md
+evaluation_metrics.csv
+evaluation_metrics.json
+sample_metrics.csv
+threshold_search.csv
+loss_curve.png
+miou_curve.png
+visualizations/
+```
+
+## 8. Inference
+
+Single image:
+
+```powershell
+python src\predict.py `
+  --checkpoint outputs\unetpp_ham10000_paper_v2\best.pt `
+  --input data\raw\ham10000\HAM10000_images_part_1\ISIC_0024306.jpg `
+  --output-dir outputs\predictions
+```
+
+## 9. Gradio and Hugging Face Space
+
+The Gradio Space lives in:
+
+```text
+deploy/huggingface-space/
+```
+
+Export slim checkpoint:
+
+```powershell
+python src\export_inference_checkpoint.py `
+  --input outputs\unetpp_ham10000_paper_v2\best.pt `
+  --output deploy\huggingface-space\model\best.pt
+```
+
+Local run:
+
+```powershell
+python deploy\huggingface-space\app.py
+```
+
+Or Docker:
+
+```powershell
+cd deploy\huggingface-space
+docker build -t skin-lesion-segmentation .
+docker run --gpus all -p 7860:7860 skin-lesion-segmentation
+```
+
+## 10. Reproducibility notes
+
+- `requirements.txt` is pinned
+- group split uses `seed=42`
+- balancing is on by default
+- training logs are written to `history.csv`
+- threshold search results are written to `threshold_search.csv`
+
+## 11. What is intentionally not committed
+
+To keep GitHub source control clean:
+
+- raw datasets
+- training outputs
+- checkpoints
+- Hugging Face deploy weights
+
+Generate those locally after cloning the repo.
+
+## 12. Reference docs
+
+- Notebook comparison: `docs/kaggle_notebook_comparison.md`
+- Hugging Face Space source: `deploy/huggingface-space`
+
