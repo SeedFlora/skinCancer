@@ -20,6 +20,40 @@ Paper-ready fine-tune run:
 - Test raw Dice: `0.9485`
 - Report: `outputs/unetpp_ham10000_paper_v2/evaluation/evaluation_report.md`
 
+## Training configuration explained
+
+This is the exact training stack used in the project, with the role of each component:
+
+| Component | Choice | Why it is used |
+|---|---|---|
+| Segmentation network | `UNet++` | Better skip-path refinement than plain U-Net, useful for lesion boundary recovery. |
+| Encoder backbone | `ResNet50` | Strong ImageNet-pretrained visual features without being too heavy for an 8 GB laptop GPU. |
+| Task setup | Binary segmentation | Lesion versus background only, matching the available mask annotation format. |
+| Input resolution | `384 x 384` | Keeps more lesion shape detail than very small inputs while still fitting GPU memory. |
+| Encoder initialization | ImageNet pretrained | Speeds up convergence and improves generalization on dermoscopy images. |
+| Optimizer | `AdamW` | Stable training with decoupled weight decay. |
+| Baseline loss | `SoftBCEWithLogitsLoss` | Strong binary baseline for segmentation logits. |
+| Improved loss | `0.4 BCE + 0.6 Dice` | Better overlap optimization for lesion masks and class imbalance at the pixel level. |
+| Scheduler | `ReduceLROnPlateau` on validation mIoU | Reduces learning rate when validation quality stalls. |
+| Early stopping | patience-based | Prevents wasting epochs once validation stops improving. |
+| Split strategy | `GroupShuffleSplit` by `lesion_id` | Prevents leakage between train and validation or test images from the same lesion. |
+| Class balancing | `WeightedRandomSampler` by diagnosis `dx` | Prevents the dominant `nv` class from overwhelming rarer lesion categories. |
+| Augmentation | rotate, flip, brightness or contrast, HSV | Improves robustness to pose, illumination, and color variation. |
+| Inference threshold | validation-searched, best remained `0.50` | Keeps inference rule explicit and reproducible. |
+
+### Baseline vs paper run
+
+- Baseline run: `UNet++ + ResNet50 + BCE`
+- Paper-ready run: `UNet++ + ResNet50 + BCE + Dice`, fine-tuned from the earlier best checkpoint
+
+### Why only 6 epochs in the paper-ready run
+
+The improved run was not trained from random initialization. It started from the earlier best checkpoint and only fine-tuned the model with a lower learning rate and a stronger segmentation loss. In that setting, a short run is enough to test whether the new recipe gives a measurable gain without spending another full-day training cycle. The gain was real:
+
+- Test lesion IoU: `0.8815 -> 0.9021`
+- Test Dice: `0.9370 -> 0.9485`
+- Test mIoU: `0.9192 -> 0.9332`
+
 ## Repository layout
 
 ```text
@@ -291,4 +325,3 @@ Generate those locally after cloning the repo.
 
 - Notebook comparison: `docs/kaggle_notebook_comparison.md`
 - Hugging Face Space source: `deploy/huggingface-space`
-
