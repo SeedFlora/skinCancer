@@ -68,10 +68,29 @@ deploy/
   huggingface-space/
 docs/
   kaggle_notebook_comparison.md
+notebooks/
+  ham10000_end_to_end_train_eval_gradio.ipynb
 requirements.txt
 Dockerfile
 README.md
 ```
+
+## Colab notebook
+
+For a single Google Colab notebook that covers setup, Kaggle download, data preview, training, evaluation, export, and Gradio launch with GPU, use:
+
+- `notebooks/ham10000_end_to_end_train_eval_gradio.ipynb`
+
+What it does:
+
+- mounts Google Drive so checkpoints and outputs persist
+- clones or pulls this GitHub repo into Drive
+- installs pinned Colab-safe dependencies without replacing the Colab GPU PyTorch build
+- downloads HAM10000 and the lesion mask dataset from Kaggle
+- trains either `from_scratch` or `paper_finetune`
+- evaluates with validation threshold search
+- exports a slim checkpoint for Gradio
+- launches the Gradio app so inference also runs on GPU when CUDA is available
 
 ## 1. Dataset
 

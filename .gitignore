@@ -15,6 +15,7 @@ outputs/
 kaggle_kernels/
 kaggle_kernels_html/
 *.ipynb
+!notebooks/ham10000_end_to_end_train_eval_gradio.ipynb
 *.pdf
 deploy/huggingface-space/model/*.pt
 deploy/huggingface-space/model/*.pth
