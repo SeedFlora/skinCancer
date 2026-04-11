@@ -8,17 +8,19 @@ End-to-end skin lesion segmentation project built on HAM10000 lesion masks, with
 - Group-safe train or val or test split using `lesion_id`
 - Diagnosis balancing with `WeightedRandomSampler`
 - Paper-oriented fine-tuning recipe using `BCE + Dice`
+- 5-method loss benchmark using `BCE`, `Dice`, `Jaccard`, `Focal`, and `BCE + Dice`
 - Evaluation with `mIoU`, lesion IoU, Dice, precision, recall, pixel accuracy
 - Gradio app with benchmark gallery before release
 
 ## Current best result
 
-Paper-ready fine-tune run:
+5-method benchmark winner:
 
-- Validation raw lesion IoU: `0.8907`
-- Test raw lesion IoU: `0.9021`
-- Test raw Dice: `0.9485`
-- Report: `outputs/unetpp_ham10000_paper_v2/evaluation/evaluation_report.md`
+- Method: `Jaccard`
+- Validation raw lesion IoU: `0.8943`
+- Test raw lesion IoU: `0.9050`
+- Test raw Dice: `0.9502`
+- Report: `outputs/method_benchmark_30ep/jaccard/evaluation/evaluation_report.md`
 
 ## Training configuration explained
 
@@ -68,6 +70,7 @@ deploy/
   huggingface-space/
 docs/
   kaggle_notebook_comparison.md
+  method_benchmark_30ep/
 notebooks/
   ham10000_end_to_end_train_eval_gradio.ipynb
 requirements.txt
@@ -91,6 +94,27 @@ What it does:
 - evaluates with validation threshold search
 - exports a slim checkpoint for Gradio
 - launches the Gradio app so inference also runs on GPU when CUDA is available
+
+## 5-method benchmark
+
+A 30-epoch maximum benchmark with early stopping is documented in:
+
+- `docs/method_benchmark_30ep/README.md`
+
+Compared methods:
+
+- `BCE`
+- `Dice`
+- `Jaccard`
+- `Focal`
+- `BCE + Dice`
+
+Best test result from this benchmark:
+
+- method: `Jaccard`
+- test lesion IoU: `0.9050`
+- test Dice: `0.9502`
+- training time: `224.6 minutes`
 
 ## 1. Dataset
 

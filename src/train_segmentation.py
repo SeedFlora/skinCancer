@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
@@ -256,9 +257,17 @@ def build_loss(
 
     bce = smp.losses.SoftBCEWithLogitsLoss()
     dice = smp.losses.DiceLoss(mode="binary", from_logits=True)
+    jaccard = smp.losses.JaccardLoss(mode="binary", from_logits=True)
+    focal = smp.losses.FocalLoss(mode="binary")
 
     if loss_name == "bce":
         return bce
+    if loss_name == "dice":
+        return dice
+    if loss_name == "jaccard":
+        return jaccard
+    if loss_name == "focal":
+        return focal
     if loss_name == "bce_dice":
         return WeightedSegmentationLoss(
             [
@@ -381,7 +390,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--early-stop-patience", type=int, default=30)
     parser.add_argument("--scheduler-patience", type=int, default=10)
     parser.add_argument("--device", default="cuda", help="Use cuda, cuda:0, cpu, or auto.")
-    parser.add_argument("--loss-name", choices=["bce", "bce_dice"], default="bce")
+    parser.add_argument("--loss-name", choices=["bce", "dice", "jaccard", "focal", "bce_dice"], default="bce")
     parser.add_argument("--bce-weight", type=float, default=0.5)
     parser.add_argument("--dice-weight", type=float, default=0.5)
     parser.add_argument(
@@ -520,6 +529,8 @@ def main() -> None:
     fieldnames = [
         "epoch",
         "lr",
+        "epoch_time_sec",
+        "cumulative_time_sec",
         "train_loss",
         "train_miou",
         "train_lesion_iou",
@@ -537,12 +548,24 @@ def main() -> None:
     ]
 
     append_history = bool(args.resume_checkpoint and history_path.exists() and history_path.stat().st_size > 0)
+    cumulative_time_sec = 0.0
+    if append_history:
+        try:
+            history_frame = pd.read_csv(history_path)
+            if "cumulative_time_sec" in history_frame.columns and not history_frame.empty:
+                cumulative_time_sec = float(history_frame["cumulative_time_sec"].iloc[-1])
+        except (pd.errors.EmptyDataError, FileNotFoundError):
+            cumulative_time_sec = 0.0
+
+    final_epoch = start_epoch - 1
+    stopped_early = False
     with history_path.open("a" if append_history else "w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fieldnames)
         if not append_history:
             writer.writeheader()
 
         for epoch in range(start_epoch, args.epochs + 1):
+            epoch_start = time.perf_counter()
             train_metrics = run_epoch(
                 model,
                 train_loader,
@@ -564,10 +587,15 @@ def main() -> None:
                 desc=f"val {epoch}/{args.epochs}",
             )
             scheduler.step(val_metrics["miou"])
+            epoch_time_sec = time.perf_counter() - epoch_start
+            cumulative_time_sec += epoch_time_sec
+            final_epoch = epoch
 
             row = {
                 "epoch": epoch,
                 "lr": optimizer.param_groups[0]["lr"],
+                "epoch_time_sec": epoch_time_sec,
+                "cumulative_time_sec": cumulative_time_sec,
                 "train_loss": train_metrics["loss"],
                 "train_miou": train_metrics["miou"],
                 "train_lesion_iou": train_metrics["lesion_iou"],
@@ -588,6 +616,7 @@ def main() -> None:
 
             print(
                 f"epoch={epoch:03d} "
+                f"epoch_time_sec={epoch_time_sec:.2f} "
                 f"train_loss={train_metrics['loss']:.4f} "
                 f"val_loss={val_metrics['loss']:.4f} "
                 f"val_miou={val_metrics['miou']:.4f} "
@@ -607,7 +636,22 @@ def main() -> None:
 
             if epochs_without_improvement >= args.early_stop_patience:
                 print(f"Early stopping at epoch {epoch}; best val_miou={best_miou:.4f}.")
+                stopped_early = True
                 break
+
+    training_summary = {
+        "completed_epochs": final_epoch,
+        "max_epochs": args.epochs,
+        "best_val_miou": best_miou,
+        "total_train_time_sec": cumulative_time_sec,
+        "average_epoch_time_sec": cumulative_time_sec / max(final_epoch, 1),
+        "stopped_early": stopped_early,
+        "loss_name": args.loss_name,
+    }
+    (args.output_dir / "training_summary.json").write_text(
+        json.dumps(training_summary, indent=2),
+        encoding="utf-8",
+    )
 
 
 if __name__ == "__main__":

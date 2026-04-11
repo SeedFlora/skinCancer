@@ -70,7 +70,7 @@ Catatan penting:
 
 ## Improvement yang masuk akal untuk next run
 
-1. Ganti loss dari BCE murni ke kombinasi `BCE + Dice` atau `BCE + Jaccard`.
+1. Ganti loss dari BCE murni ke kombinasi `BCE + Dice` atau loss overlap seperti `Jaccard`.
 2. Kalibrasi threshold di validation set, jangan langsung kunci di `0.5`.
 3. Coba test-time augmentation untuk inference final.
 4. Simpan checkpoint deploy yang ringan agar inference web lebih gampang dipindah ke Hugging Face Spaces.
@@ -79,3 +79,9 @@ Status:
 
 - Poin `1` sudah dicoba pada run `unetpp_ham10000_paper_v2`.
 - Poin `2` sudah ditambahkan ke evaluator; pada run ini threshold terbaik validation tetap `0.50`.
+
+Update benchmark 30 epoch:
+
+- Benchmark 5 metode sudah dijalankan dengan early stopping: `BCE`, `Dice`, `Jaccard`, `Focal`, dan `BCE + Dice`.
+- Pemenang test split adalah `Jaccard`, dengan test raw lesion IoU `0.9050` dan Dice `0.9502`.
+- Artefak benchmark: `docs/method_benchmark_30ep/README.md`.
